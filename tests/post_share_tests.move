@@ -5,10 +5,10 @@
 module miso_music::post_share_tests;
 
 use miso_music::{
-    composition::{Self, Composition},
-    recording::{Self, Recording},
-    release::{Self, Release, ReleaseCreatedEvent},
-    test_helpers::{Self, CompositionShare, RecordingShare}
+    composition::{Self, Composition, CompositionAdminCap},
+    recording::{Self, Recording, RecordingAdminCap},
+    release::{Self, Release, ReleaseAdminCap, ReleaseCreatedEvent},
+    test_helpers
 };
 use std::unit_test::{assert_eq, destroy};
 use sui::{dynamic_field, event, test_scenario};
@@ -16,29 +16,23 @@ use sui::{dynamic_field, event, test_scenario};
 const OWNER: address = @0xA1;
 const STRANGER: address = @0x51;
 
-fun share_composition(
-    scenario: &mut test_scenario::Scenario,
-): composition::CompositionAdminCap<CompositionShare> {
-    let ctx = scenario.ctx();
-    let (composition, cap) = composition::new_for_testing<CompositionShare>(ctx);
+fun share_composition(scenario: &mut test_scenario::Scenario): (CompositionAdminCap, ID) {
+    let (composition, cap) = composition::new(scenario.ctx());
+    let composition_id = object::id(&composition);
     composition.share();
-    cap
+    (cap, composition_id)
 }
 
-fun share_recording(
-    scenario: &mut test_scenario::Scenario,
-): recording::RecordingAdminCap<RecordingShare> {
+fun share_recording(scenario: &mut test_scenario::Scenario): (RecordingAdminCap, ID) {
     let ctx = scenario.ctx();
     let composition_id = test_helpers::fake_id(ctx);
-    let (recording, cap) = recording::new_for_testing<RecordingShare>(
-        composition_id,
-        ctx,
-    );
+    let (recording, cap) = recording::new_for_testing(composition_id, ctx);
+    let recording_id = object::id(&recording);
     recording.share();
-    cap
+    (cap, recording_id)
 }
 
-fun share_release(scenario: &mut test_scenario::Scenario): (release::ReleaseAdminCap, ID) {
+fun share_release(scenario: &mut test_scenario::Scenario): (ReleaseAdminCap, ID) {
     let ctx = scenario.ctx();
     let recording_id = test_helpers::fake_id(ctx);
     let (release, cap) = release::new(
@@ -65,15 +59,33 @@ fun share_release(scenario: &mut test_scenario::Scenario): (release::ReleaseAdmi
 #[test]
 fun composition_uid_mut_works_after_share() {
     let mut scenario = test_scenario::begin(OWNER);
-    let cap = share_composition(&mut scenario);
+    let (cap, _composition_id) = share_composition(&mut scenario);
     scenario.next_tx(OWNER);
-    let mut composition = scenario.take_shared<Composition<CompositionShare>>();
+    let mut composition = scenario.take_shared<Composition>();
     dynamic_field::add(composition.uid_mut(&cap), b"extension", 42u64);
     assert!(dynamic_field::exists(composition.uid(), b"extension"));
-    assert!(*dynamic_field::borrow<vector<u8>, u64>(composition.uid(), b"extension") == 42);
+    assert_eq!(*dynamic_field::borrow<vector<u8>, u64>(composition.uid(), b"extension"), 42);
     test_scenario::return_shared(composition);
     destroy(cap);
     scenario.end();
+}
+
+#[test, expected_failure(abort_code = composition::EUnauthorized)]
+fun composition_uid_mut_wrong_cap_aborts() {
+    let mut scenario = test_scenario::begin(OWNER);
+    let (owner_cap, owner_composition_id) = share_composition(&mut scenario);
+    scenario.next_tx(STRANGER);
+    let (stranger_cap, _stranger_composition_id) = share_composition(&mut scenario);
+    scenario.next_tx(STRANGER);
+    let mut owner_composition = test_scenario::take_shared_by_id<Composition>(
+        &scenario,
+        owner_composition_id,
+    );
+    let _uid = owner_composition.uid_mut(&stranger_cap);
+    test_scenario::return_shared(owner_composition);
+    destroy(owner_cap);
+    destroy(stranger_cap);
+    abort
 }
 
 // === Recording ===
@@ -81,14 +93,32 @@ fun composition_uid_mut_works_after_share() {
 #[test]
 fun recording_uid_mut_works_after_share() {
     let mut scenario = test_scenario::begin(OWNER);
-    let cap = share_recording(&mut scenario);
+    let (cap, _recording_id) = share_recording(&mut scenario);
     scenario.next_tx(OWNER);
-    let mut recording = scenario.take_shared<Recording<RecordingShare>>();
+    let mut recording = scenario.take_shared<Recording>();
     dynamic_field::add(recording.uid_mut(&cap), b"master", 7u64);
     assert!(dynamic_field::exists(recording.uid(), b"master"));
     test_scenario::return_shared(recording);
     destroy(cap);
     scenario.end();
+}
+
+#[test, expected_failure(abort_code = recording::EUnauthorized)]
+fun recording_uid_mut_wrong_cap_aborts() {
+    let mut scenario = test_scenario::begin(OWNER);
+    let (owner_cap, owner_recording_id) = share_recording(&mut scenario);
+    scenario.next_tx(STRANGER);
+    let (stranger_cap, _stranger_recording_id) = share_recording(&mut scenario);
+    scenario.next_tx(STRANGER);
+    let mut owner_recording = test_scenario::take_shared_by_id<Recording>(
+        &scenario,
+        owner_recording_id,
+    );
+    let _uid = owner_recording.uid_mut(&stranger_cap);
+    test_scenario::return_shared(owner_recording);
+    destroy(owner_cap);
+    destroy(stranger_cap);
+    abort
 }
 
 // === Release ===

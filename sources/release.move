@@ -62,7 +62,7 @@ public fun new(tracks: vector<ReleaseTrack>, ctx: &mut TxContext): (Release, Rel
     (release, cap)
 }
 
-public fun new_release_track<RecordingShare>(recording: &Recording<RecordingShare>): ReleaseTrack {
+public fun new_release_track(recording: &Recording): ReleaseTrack {
     ReleaseTrack { recording_id: object::id(recording) }
 }
 

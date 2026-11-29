@@ -7,8 +7,7 @@ module miso_music::release_e2e_tests;
 use miso_music::{
     composition::{Self, Composition},
     recording::{Self, Recording},
-    release::{Self, Release},
-    test_helpers::{CompositionShare, RecordingShare}
+    release::{Self, Release}
 };
 use std::unit_test::{assert_eq, destroy};
 use sui::{event, test_scenario};
@@ -21,23 +20,18 @@ const READER: address = @0xBEEF;
 #[test]
 fun anyone_releases_a_shared_recording() {
     let mut scenario = test_scenario::begin(SONGWRITER);
-    let (composition, composition_cap) = composition::new_for_testing<
-        CompositionShare,
-    >(scenario.ctx());
+    let (composition, composition_cap) = composition::new(scenario.ctx());
     composition.share();
     destroy(composition_cap);
     scenario.next_tx(ARTIST);
-    let composition = scenario.take_shared<Composition<CompositionShare>>();
+    let composition = scenario.take_shared<Composition>();
     let composition_id = object::id(&composition);
-    let (recording, recording_cap) = recording::new_for_testing<RecordingShare>(
-        composition_id,
-        scenario.ctx(),
-    );
+    let (recording, recording_cap) = recording::new(&composition, scenario.ctx());
     let recording_id = object::id(&recording);
     recording.share();
     test_scenario::return_shared(composition);
     scenario.next_tx(CURATOR);
-    let recording = scenario.take_shared<Recording<RecordingShare>>();
+    let recording = scenario.take_shared<Recording>();
     assert_eq!(object::id(&recording), recording_id);
     assert_eq!(recording.composition_id(), composition_id);
     let (release, release_cap) = release::new(

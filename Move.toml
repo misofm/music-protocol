@@ -3,9 +3,3 @@ name = "miso_music"
 edition = "2024"
 license = "Apache-2.0"
 authors = ["Miso Labs, Inc. (contact@miso.fm)"]
-
-[dependencies]
-share = { git = "https://github.com/unconfirmedlabs/share.git", rev = "5db01f7816658fccea5a0f95e28e0accef42a381" }
-
-composition_share = { local = "templates/composition_share", modes = ["test"] }
-recording_share = { local = "templates/recording_share", modes = ["test"] }

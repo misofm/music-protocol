@@ -4,127 +4,83 @@
 module miso_music::recording;
 
 use miso_music::composition::Composition;
-use share::share;
-use sui::{
-    balance::Balance,
-    coin::TreasuryCap,
-    coin_registry::Currency,
-    derived_object::{Self, claim},
-    event::emit
-};
+use sui::{derived_object::{Self, claim}, event::emit};
 
-// === Constants ===
+// === Errors ===
 
-const SHARE_MODULE: vector<u8> = b"recording_share";
-const SHARE_DATATYPE: vector<u8> = b"RecordingShare";
-const SHARE_DECIMALS: u8 = 6;
-const SHARE_SYMBOL: vector<u8> = b"RSHARE";
-const SHARE_NAME: vector<u8> = b"Recording Share";
-const SHARE_SUPPLY: u64 = 100_000_000_000_000;
+const EUnauthorized: u64 = 0;
 
 // === Structs ===
 
-public struct Recording<phantom RecordingShare> has key {
+public struct Recording has key {
     id: UID,
     composition_id: ID,
 }
 
-public struct RecordingAdminCap<phantom RecordingShare> has key, store {
+public struct RecordingAdminCap has key, store {
     id: UID,
+    recording_id: ID,
 }
-
-public struct RecordingRegistry has key {
-    id: UID,
-}
-
-public struct RecordingKey<phantom RecordingShare>() has copy, drop, store;
 
 public struct RecordingAdminCapKey() has copy, drop, store;
 
 // === Events ===
 
-public struct RecordingCreatedEvent<phantom RecordingShare> has copy, drop {
+public struct RecordingCreatedEvent has copy, drop {
     recording_id: ID,
     recording_admin_cap_id: ID,
     composition_id: ID,
 }
 
+// === Method Aliases ===
+
+public use fun recording_admin_cap_recording_id as RecordingAdminCap.recording_id;
+
 // === Public Functions ===
 
-fun init(ctx: &mut TxContext) {
-    transfer::share_object(RecordingRegistry { id: object::new(ctx) });
-}
-
-public fun new<RecordingShare: key, CompositionShare>(
-    registry: &mut RecordingRegistry,
-    currency: &mut Currency<RecordingShare>,
-    composition: &Composition<CompositionShare>,
-    treasury_cap: TreasuryCap<RecordingShare>,
-): (Recording<RecordingShare>, RecordingAdminCap<RecordingShare>, Balance<RecordingShare>) {
-    let shares = share::mint(
-        currency,
-        treasury_cap,
-        SHARE_MODULE,
-        SHARE_DATATYPE,
-        SHARE_DECIMALS,
-        SHARE_SYMBOL.to_string(),
-        SHARE_NAME.to_string(),
-        b"".to_string(),
-        b"".to_string(),
-        SHARE_SUPPLY,
-    );
+public fun new(composition: &Composition, ctx: &mut TxContext): (Recording, RecordingAdminCap) {
     let composition_id = object::id(composition);
-    let (recording, cap) = new_internal!<RecordingShare>(
-        claim(&mut registry.id, RecordingKey<RecordingShare>()),
-        composition_id,
-    );
-    emit(RecordingCreatedEvent<RecordingShare> {
+    let (recording, cap) = new_internal!(object::new(ctx), composition_id);
+    emit(RecordingCreatedEvent {
         recording_id: object::id(&recording),
         recording_admin_cap_id: object::id(&cap),
         composition_id,
     });
-    (recording, cap, shares)
+    (recording, cap)
 }
 
-public fun share<RecordingShare>(self: Recording<RecordingShare>) {
+public fun share(self: Recording) {
     transfer::share_object(self);
 }
 
 // === View Functions ===
 
-public fun derive_address<RecordingShare>(registry: &RecordingRegistry): address {
-    derived_object::derive_address(object::id(registry), RecordingKey<RecordingShare>())
-}
-
-public fun composition_id<RecordingShare>(self: &Recording<RecordingShare>): ID {
+public fun composition_id(self: &Recording): ID {
     self.composition_id
 }
 
-public fun uid<RecordingShare>(self: &Recording<RecordingShare>): &UID {
+public fun uid(self: &Recording): &UID {
     &self.id
+}
+
+public fun recording_admin_cap_recording_id(cap: &RecordingAdminCap): ID {
+    cap.recording_id
 }
 
 // === Admin Functions ===
 
-public fun uid_mut<RecordingShare>(
-    self: &mut Recording<RecordingShare>,
-    _: &RecordingAdminCap<RecordingShare>,
-): &mut UID {
+public fun uid_mut(self: &mut Recording, cap: &RecordingAdminCap): &mut UID {
+    assert!(cap.recording_id == object::id(self), EUnauthorized);
     &mut self.id
 }
 
 // === Private Functions ===
 
-macro fun new_internal<$RecordingShare>(
-    $id: UID,
-    $composition_id: ID,
-): (Recording<$RecordingShare>, RecordingAdminCap<$RecordingShare>) {
-    let mut recording = Recording<$RecordingShare> {
-        id: $id,
-        composition_id: $composition_id,
-    };
-    let cap = RecordingAdminCap<$RecordingShare> {
+macro fun new_internal($id: UID, $composition_id: ID): (Recording, RecordingAdminCap) {
+    let mut recording = Recording { id: $id, composition_id: $composition_id };
+    let cap = RecordingAdminCap {
         id: claim(&mut recording.id, RecordingAdminCapKey()),
+        recording_id: object::id(&recording),
     };
     (recording, cap)
 }
@@ -132,30 +88,20 @@ macro fun new_internal<$RecordingShare>(
 // === Test Functions ===
 
 #[test_only]
-public fun init_for_testing(ctx: &mut TxContext) {
-    init(ctx);
-}
-
-#[test_only]
-public fun new_for_testing<RecordingShare>(
+public fun new_for_testing(
     composition_id: ID,
     ctx: &mut TxContext,
-): (Recording<RecordingShare>, RecordingAdminCap<RecordingShare>) {
-    new_internal!<RecordingShare>(object::new(ctx), composition_id)
+): (Recording, RecordingAdminCap) {
+    new_internal!(object::new(ctx), composition_id)
 }
 
 #[test_only]
-public fun new_recording_registry_for_testing(ctx: &mut TxContext): RecordingRegistry {
-    RecordingRegistry { id: object::new(ctx) }
+public fun derive_cap_address_for_testing(recording_id: ID): address {
+    derived_object::derive_address(recording_id, RecordingAdminCapKey())
 }
 
 #[test_only]
-public fun share_supply_for_testing(): u64 { SHARE_SUPPLY }
-
-#[test_only]
-public fun recording_created_fields_for_testing<RecordingShare>(
-    event: &RecordingCreatedEvent<RecordingShare>,
-): (ID, ID, ID) {
+public fun recording_created_fields_for_testing(event: &RecordingCreatedEvent): (ID, ID, ID) {
     let RecordingCreatedEvent { recording_id, recording_admin_cap_id, composition_id } = event;
     (*recording_id, *recording_admin_cap_id, *composition_id)
 }

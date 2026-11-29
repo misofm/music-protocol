@@ -4,7 +4,7 @@
 #[test_only]
 module miso_music::release_tests;
 
-use miso_music::{recording, release::{Self, ReleaseTrack}, test_helpers::{Self, RecordingShare}};
+use miso_music::{recording, release::{Self, ReleaseTrack}, test_helpers};
 use std::{u8, unit_test::{assert_eq, destroy}};
 use sui::event;
 
@@ -104,7 +104,7 @@ fun two_releases_of_the_same_tracks_are_distinct() {
 #[test]
 fun new_release_track_records_the_recording() {
     let ctx = &mut tx_context::dummy();
-    let (recording, recording_cap) = recording::new_for_testing<RecordingShare>(
+    let (recording, recording_cap) = recording::new_for_testing(
         test_helpers::fake_id(ctx),
         ctx,
     );
@@ -119,11 +119,11 @@ fun new_release_track_records_the_recording() {
 #[test]
 fun anyone_can_release_recordings_owned_by_others() {
     let ctx = &mut tx_context::dummy();
-    let (recording_a, recording_cap_a) = recording::new_for_testing<RecordingShare>(
+    let (recording_a, recording_cap_a) = recording::new_for_testing(
         test_helpers::fake_id(ctx),
         ctx,
     );
-    let (recording_b, recording_cap_b) = recording::new_for_testing<RecordingShare>(
+    let (recording_b, recording_cap_b) = recording::new_for_testing(
         test_helpers::fake_id(ctx),
         ctx,
     );
